@@ -4,3 +4,12 @@ logs/
 __pycache__/
 *.pyc
 *.csv
+
+# Runtime configuration and development artifacts are not needed in the image.
+.dlt/
+.env
+.env.*
+.venv/
+tests/
+examples/
+docs/

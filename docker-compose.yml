@@ -7,5 +7,8 @@ services:
       - ./logs:/app/logs
     environment:
       PYTHONUNBUFFERED: "1"
+      PIPELINE_SOURCE_SCHEMA: "${PIPELINE_SOURCE_SCHEMA:-dbo}"
+      PIPELINE_SOURCE_TABLES: "${PIPELINE_SOURCE_TABLES:-AWBuildVersion}"
+      PIPELINE_DESTINATION_DATASET: "${PIPELINE_DESTINATION_DATASET:-adventureworks}"
     extra_hosts:
       - "host.docker.internal:host-gateway"
