@@ -1,152 +1,46 @@
-# DLT MSSQL to PostgreSQL
+# Database Integration with dlt
 
-## Reference Architecture for On-Prem Healthcare Data Integration
+**SQL Server → PostgreSQL | Dockerized data pipeline**
 
-This repository contains a proof of concept (PoC) for transferring data from a source database into PostgreSQL using **dlt (Data Load Tool)** and **Docker**.
+A proof of concept for transferring relational data between databases using [dlt (Data Load Tool)](https://dlthub.com/) and Docker. It demonstrates automated schema discovery, destination table creation and logged, repeatable load runs using the AdventureWorks sample database.
 
-The current implementation uses:
+![Architecture: SQL Server AdventureWorks feeds a Dockerized dlt pipeline that extracts, normalizes and loads data into PostgreSQL. Oracle integration is a planned next step.](docs/architecture.png)
 
-```text
-Microsoft SQL Server (AdventureWorks)
-            ↓
-            dlt
-            ↓
-PostgreSQL
+## Current implementation
+
+| Component | Details |
+| --- | --- |
+| Source | Microsoft SQL Server · AdventureWorks · `dbo.AWBuildVersion` |
+| Pipeline | Python 3.12 · dlt · SQLAlchemy · pyodbc |
+| Destination | PostgreSQL · database `dlt_data` · schema `adventureworks` |
+| Target table | `adventureworks.aw_build_version` |
+| Load strategy | `replace` (full refresh of the selected table) |
+| Execution | Docker Compose · one container per run |
+| Observability | Run-specific logs, load IDs, execution status and errors |
+
+The current pipeline loads **one table**. The project is intended as a reference architecture for future on-premises database integration; it is not a production-ready healthcare system.
+
+## Quickstart
+
+### 1. Prerequisites
+
+- Docker and Docker Compose
+- A reachable Microsoft SQL Server instance with the AdventureWorks sample database
+- A reachable PostgreSQL instance and a database named `dlt_data`
+- Appropriate source read and destination write permissions
+
+Docker Compose starts the **pipeline container only**. SQL Server and PostgreSQL must already be running. When they run on the Docker host, use `host.docker.internal`; for remote servers, use their reachable hostnames.
+
+### 2. Configure credentials
+
+Clone the repository:
+
+```bash
+git clone https://github.com/TilloStralka/dlt_mssql_to_pg.git
+cd dlt_mssql_to_pg
 ```
 
-The long-term goal is to use this project as a reference architecture for an on-premises healthcare environment where sensitive data is transferred from an operational source system (e.g. Oracle) into a PostgreSQL-based analytics or integration platform.
-
----
-
-## Project Goals
-
-### Current Proof of Concept
-
-Validate the following concepts in a local development environment:
-
-* Database-to-database extraction using dlt
-* Automated schema discovery
-* Table creation in PostgreSQL
-* Containerized execution using Docker
-* Logging and monitoring
-* Secure credential management
-
-### Target Architecture
-
-Future production scenario:
-
-```text
-Oracle Database
-       ↓
-       ↓ dlt Pipeline
-       ↓
-PostgreSQL
-       ↓
-Analytics / Reporting / Integration Layer
-```
-
-The PostgreSQL database is expected to run on the same on-prem server as the ETL process, while the source database may reside on a separate internal database server.
-
----
-
-## Repository Structure
-
-```text
-DLT_MSSQL_TO_PG/
-│
-├── .dlt/
-│   ├── config.toml
-│   └── secrets.toml
-│
-├── logs/
-│
-├── pg_dlt/
-│   └── Local Python virtual environment
-│
-├── Dockerfile
-├── docker-compose.yml
-├── .dockerignore
-│
-├── requirements.txt
-├── mssql_to_postgres.py
-│
-└── README.md
-```
-
----
-
-## Technology Stack
-
-* Python 3.12
-* dlt
-* SQLAlchemy
-* pyodbc
-* PostgreSQL
-* Microsoft SQL Server
-* Docker
-* Docker Compose
-
----
-
-## Architecture Overview
-
-```text
-+---------------------+
-| Microsoft SQL Server|
-| AdventureWorks      |
-+----------+----------+
-           |
-           |
-           v
-+---------------------+
-| dlt Pipeline        |
-| Docker Container    |
-+----------+----------+
-           |
-           |
-           v
-+---------------------+
-| PostgreSQL          |
-| dlt_data            |
-+---------------------+
-```
-
----
-
-## Prerequisites
-
-### Software
-
-* Docker Desktop
-* PostgreSQL
-* Microsoft SQL Server
-* Python 3.12 (optional for local execution)
-
-### Database Access
-
-The source and target systems must be reachable from the machine executing the container.
-
-Required:
-
-* Database host
-* Port
-* Service account
-* Password
-* Appropriate read/write permissions
-
----
-
-## Configuration
-
-### dlt Secrets
-
-Configuration is stored in:
-
-```text
-.dlt/secrets.toml
-```
-
-Example:
+Create `.dlt/secrets.toml` locally. The following example uses placeholder credentials and assumes both databases run on the Docker host.
 
 ```toml
 [sources.sql_database.credentials]
@@ -155,8 +49,7 @@ database = "AdventureWorks"
 host = "host.docker.internal"
 port = 1433
 username = "dlt_loader"
-password = "********"
-
+password = "YOUR_SOURCE_PASSWORD"
 query = { driver = "ODBC Driver 17 for SQL Server", TrustServerCertificate = "yes" }
 
 [destination.postgres.credentials]
@@ -164,210 +57,79 @@ drivername = "postgresql+psycopg2"
 database = "dlt_data"
 host = "host.docker.internal"
 port = 5432
-username = "postgres"
-password = "********"
+username = "YOUR_TARGET_USER"
+password = "YOUR_TARGET_PASSWORD"
 ```
 
-### Important
+Never commit real credentials. `secrets.toml` is excluded by `.gitignore` and the `.dlt` directory is mounted read-only into the pipeline container. The certificate setting above is for local development only; use validated TLS certificates and managed secrets for production connections.
 
-Do not commit production credentials to Git.
-
-Recommended approaches:
-
-* Environment variables
-* Docker secrets
-* Vault solutions
-* Encrypted configuration management
-
----
-
-## Build Docker Image
-
-From the repository root:
+### 3. Build and run
 
 ```bash
 docker compose build
-```
-
----
-
-## Run the Pipeline
-
-Execute a single load run:
-
-```bash
 docker compose run --rm dlt_mssql_to_pg
 ```
 
-Expected output:
+Each invocation creates a single load run. Check the terminal output and the generated file in `logs/` for the load status and load IDs.
+
+### 4. Verify the destination
+
+Connect to the PostgreSQL database `dlt_data` and run:
+
+```sql
+SELECT *
+FROM adventureworks.aw_build_version;
+```
+
+Confirm the target table exists and compare its rows with the source table. Re-running the pipeline uses `replace`, so existing contents of the selected destination table are refreshed rather than appended.
+
+## Repository structure
 
 ```text
-Pipeline mssql_to_postgres load step completed
-1 load package(s) were loaded
+dlt_mssql_to_pg/
+├── .dlt/
+│   └── config.toml                 # Non-secret dlt configuration
+├── docs/
+│   └── architecture.png           # Pipeline architecture diagram
+├── .dockerignore
+├── .gitignore
+├── Dockerfile                      # Python and Microsoft ODBC driver
+├── docker-compose.yml              # Pipeline service and volume mounts
+├── requirements.txt
+├── mssql_to_postgres.py             # Main SQL Server → PostgreSQL pipeline
+├── sql_database_pipeline.py        # Additional dlt SQL database examples
+├── pp-monthly-update-new-version.csv # Data file (not used by the main pipeline)
+└── README.md
 ```
 
----
+The local `.dlt/secrets.toml`, virtual environment and generated `logs/` are not tracked.
 
-## Local Execution (Optional)
+## Loading and logging
 
-Activate the virtual environment:
+The main script reflects the source schema using `sql_database(schema="dbo").with_resources("AWBuildVersion")`, then executes `pipeline.run(..., write_disposition="replace")`.
 
-```bash
-pg_dlt\Scripts\activate
-```
+| Strategy | When to use it |
+| --- | --- |
+| `replace` **(implemented)** | Full refresh of a destination table |
+| `append` | Insert new records without replacing existing rows |
+| `merge` | Update or insert records based on configured keys |
 
-Run the pipeline directly:
+Additional dlt examples live in [`sql_database_pipeline.py`](sql_database_pipeline.py). They demonstrate other sources and strategies and are not executed by the Docker Compose service. To extend the main pipeline, change its source schema/resources and choose a suitable write strategy.
 
-```bash
-python mssql_to_postgres.py
-```
+Each run writes a timestamped log (`logs/mssql_to_postgres_YYYYMMDD_HHMMSS.log`) with source and destination information, load IDs, success status and any exception details.
 
----
+### Optional local execution
 
-## Logging
+A local Python 3.12 environment requires the Microsoft ODBC Driver 17 and the same database configuration. Install the dependencies with `pip install -r requirements.txt`, activate your virtual environment, then run `python mssql_to_postgres.py`. For a local process, use database hostnames reachable from that host rather than the Docker hostname.
 
-The pipeline generates structured logs.
+## Roadmap
 
-Example:
+The planned on-premises target architecture is **Oracle → dlt → PostgreSQL → analytics / reporting / integration**.
 
-```text
-logs/
-├── mssql_to_postgres_20260608_135616.log
-├── mssql_to_postgres_20260608_140102.log
-└── ...
-```
+- Oracle source integration and configurable table selection
+- Incremental loading, persistent pipeline state, and CDC evaluation
+- SCD Type 2 historization where needed
+- Scheduling, monitoring and alerting
+- Automated tests and CI/CD
 
-Information logged:
-
-* Pipeline name
-* Source table
-* Destination dataset
-* Load package IDs
-* Execution status
-* Errors and stack traces
-
----
-
-## Current Test Scenario
-
-Current implementation:
-
-```text
-Source:
-    MSSQL AdventureWorks
-
-Table:
-    dbo.AWBuildVersion
-
-Destination:
-    PostgreSQL
-
-Schema:
-    adventureworks
-
-Table:
-    aw_build_version
-```
-
----
-
-## Scaling to Additional Tables
-
-Current code loads a single table:
-
-```python
-source = sql_database(
-    schema="dbo"
-).with_resources("AWBuildVersion")
-```
-
-Additional tables can be added by changing:
-
-```python
-schema="Person"
-```
-
-and
-
-```python
-.with_resources("Address")
-```
-
-or by extending the pipeline to process multiple resources.
-
----
-
-## Data Loading Strategies
-
-dlt supports multiple loading modes:
-
-### Replace
-
-Recreate destination table contents:
-
-```python
-write_disposition="replace"
-```
-
-### Append
-
-Insert new rows only:
-
-```python
-write_disposition="append"
-```
-
-### Merge
-
-Update existing rows based on primary keys:
-
-```python
-write_disposition="merge"
-```
-
----
-
-## Healthcare Considerations
-
-This repository is intended as a foundation for healthcare data integration projects.
-
-Recommended production practices:
-
-* Service accounts only
-* Principle of least privilege
-* No patient data in logs
-* TLS encrypted database connections
-* Centralized log management
-* Secrets management
-* Auditing and monitoring
-
-All deployments should remain inside the organization's protected network.
-
----
-
-## Future Enhancements
-
-Planned next steps:
-
-* Oracle source integration
-* Incremental loading
-* CDC (Change Data Capture)
-* SCD Type 2 historization
-* Scheduling (cron / Windows Task Scheduler / Kubernetes Jobs)
-* Monitoring and alerting
-* CI/CD pipeline integration
-
----
-
-## Status
-
-Current status:
-
-```text
-Proof of Concept Completed
-
-MSSQL → PostgreSQL
-Dockerized
-Logging enabled
-Ready for Oracle migration prototype
-```
+For future healthcare deployments, use least-privilege service accounts, validated TLS connections, protected network boundaries, managed secrets, audit logging, and ensure patient data does not enter logs. These are production design considerations, not capabilities verified by the current PoC.
