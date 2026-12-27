@@ -1,9 +1,7 @@
-# put your configuration values here
+# Non-secret dlt configuration.
+# Source schema, selected tables and destination dataset are configured
+# via PIPELINE_* environment variables (see .env.example).
 
 [runtime]
-log_level="WARNING"  # the system log level of dlt
-# use the dlthub_telemetry setting to enable/disable anonymous usage data reporting, see https://dlthub.com/docs/reference/telemetry
+log_level = "WARNING"
 dlthub_telemetry = true
-
-[sources.sql_database]
-table = "<configure me>" # fill this in!
